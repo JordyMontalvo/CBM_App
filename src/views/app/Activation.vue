@@ -56,7 +56,7 @@
                 <div class="shop-qty" v-if="promo.total > 0">
                   <button type="button" @click.stop="less_promo(promo)">−</button>
                   <b>{{ promo.total }}</b>
-                  <button type="button" @click.stop="more_promo(promo)" :disabled="promo.total >= promo_quota(promo).available">+</button>
+                  <button type="button" @click.stop="more_promo(promo)" :disabled="promo.total >= 1">+</button>
                 </div>
                 <button
                   type="button"
@@ -138,7 +138,7 @@
                 <button
                   type="button"
                   @click="product.is_promo ? more_promo(product) : more(product)"
-                  :disabled="product.is_promo && product.total >= promo_quota(product).available"
+                  :disabled="product.is_promo && product.total >= 1"
                 >+</button>
               </div>
               <b>$ {{ (product.price * product.total).toFixed(2) }}</b>
@@ -440,8 +440,10 @@ export default {
     },
     more_promo(promo) {
       const quota = this.promo_quota(promo)
-      if (promo.total >= quota.available) return
-      promo.total += 1
+      // Solo UNA promoción (1 unidad) por compra: elegir otra reemplaza la anterior
+      if (promo.total >= 1 || quota.available === 0) return
+      ;(this.promotions || []).forEach(p => { p.total = 0 })
+      promo.total = 1
     },
     less_promo(promo) {
       if (promo.total <= 0) return
