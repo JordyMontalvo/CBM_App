@@ -30,7 +30,7 @@
                 Acumulado: ${{ total_eligible.toFixed(2) }} ({{ current_tramos }} tramo{{ current_tramos == 1 ? '' : 's' }} de $100)
               </div>
             </div>
-            <div class="shop-grid">
+            <div class="shop-grid promo-grid">
               <article
                 class="shop-card promo-card"
                 v-for="promo in promotions"
