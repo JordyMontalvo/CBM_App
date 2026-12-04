@@ -2,42 +2,22 @@ import Vue from 'vue'
 import App from './App.vue'
 import router from './router'
 import store from './store'
-import api from './api'
+import { endSession } from './sessionGuard'
 
 Vue.config.productionTip = false
 
 // Global Logout Mixin
+// Ambos cierran la sesión por completo (servidor, localStorage y memoria de la
+// app). logout() devuelve a los usuarios de oficina a la pantalla de su oficina.
 Vue.mixin({
   methods: {
     logout() {
-      localStorage.removeItem('session')
-      api.logout(this.session)
-      
-      const office = localStorage.getItem('office')
-
-      if(office == 'true') {
-
-        const office_id = localStorage.getItem('office_id')
-        const path      = localStorage.getItem('path')
-
-        const url = `/login/${office_id}?path=${path}`
-        console.log({url})
-        
-        localStorage.removeItem('office_id')
-
-        this.$router.push(url)
-
-      } else {
-
-        this.$router.push('/login')
-      }
-
+      const target = endSession(this.$store)
+      this.$router.push(target).catch(() => {})
     },
     logout2() {
-      localStorage.removeItem('session')
-      api.logout(this.session)
-
-      this.$router.push('/login')
+      endSession(this.$store)
+      this.$router.push('/login').catch(() => {})
     },
   }
 })

@@ -280,7 +280,7 @@ export default {
       const session = localStorage.getItem('session')
       if(session) {
         localStorage.removeItem('session')
-        api.logout(this.session)
+        api.logout(session).catch(() => {})
       }
 
       // login

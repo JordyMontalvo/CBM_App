@@ -101,5 +101,22 @@ export default new Vuex.Store({
       state.network = false
       state.commissions = !state.commissions
     },
+
+    // Cierre de sesión: borra el token y los datos del socio de la memoria de
+    // la app (SET_SESSION ignora null, así que antes el token quedaba en memoria).
+    CLEAR_SESSION: (state) => {
+      state.session    = null
+      state.office_id  = null
+      state.name       = null
+      state.lastName   = null
+      state.affiliated = null
+      state.activated  = null
+      state._activated = null
+      state.plan       = null
+      state.country    = null
+      state.photo      = null
+      state.tree       = null
+      state.open       = false
+    },
   },
 })
