@@ -230,8 +230,9 @@
       </div>
 
       <!-- Ventana informativa del producto -->
-      <BodyPortal :active="true" active-class="shop" v-if="info">
-      <div class="shop-modal" @click.self="info = null">
+      <!-- Siempre montado: recrear BodyPortal con v-if falla la segunda vez -->
+      <BodyPortal :active="!!info" active-class="shop">
+      <div class="shop-modal" v-if="info" @click.self="info = null">
         <div class="shop-modal-box shop-info" role="dialog" aria-modal="true" :aria-label="info.name">
           <button type="button" class="shop-info-close" @click="info = null" aria-label="Cerrar">✕</button>
           <div class="shop-info-img"><img v-if="info.img && !info.img_error" :src="info.img" :alt="info.name" @error="$set(info, 'img_error', true)"><span v-else class="shop-noimg" aria-label="Sin imagen">🖼</span></div>
@@ -243,8 +244,8 @@
       </div>
       </BodyPortal>
 
-      <BodyPortal :active="true" active-class="shop" v-if="success">
-      <div class="shop-modal" @click.self="success = false">
+      <BodyPortal :active="success" active-class="shop">
+      <div class="shop-modal" v-if="success" @click.self="success = false">
         <div class="shop-modal-box">
           <div class="shop-modal-icon">✓</div>
           <h2>¡Gracias por tu compra!</h2>
