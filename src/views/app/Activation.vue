@@ -176,8 +176,8 @@
           </select>
           <div class="shop-office" v-if="office && office.name">{{ office.address }}<br>{{ office.accounts }}</div>
 
-          <label class="shop-check" :class="{ off: discount }"><input type="checkbox" v-model="check" :disabled="discount"> Deseo usar mi saldo</label>
-          <small class="shop-disc-note" v-if="discount">No disponible en la compra con descuento.</small>
+          <label class="shop-check" :class="{ off: balance_blocked }"><input type="checkbox" v-model="check" :disabled="balance_blocked"> Deseo usar mi saldo</label>
+          <small class="shop-disc-note" v-if="balance_blocked">{{ has_promo ? 'No disponible en pedidos con promoción.' : 'No disponible en la compra con descuento.' }}</small>
           <div class="shop-bal" v-show="check">
             <div class="shop-row">Saldo no disponible <b>{{ _balance }}</b></div>
             <div class="shop-row">Saldo disponible <b>{{ balance }}</b></div>
@@ -345,6 +345,10 @@ export default {
       return regTotal + promoTotal
     },
 
+    has_promo() { return (this.promotions || []).some(p => p.total > 0) },
+    // Ni el descuento ni las promociones se pagan con saldo
+    balance_blocked() { return this.discount || this.has_promo },
+
     cart_eligible_amount() {
       return (this.products || [])
         .filter(p => p.total > 0 && !p.is_promo)
@@ -401,6 +405,9 @@ export default {
     }
   },
   watch: {
+    balance_blocked(blocked) {
+      if (blocked) this.check = false
+    },
     cart_open(open) {
       document.body.style.overflow = open ? 'hidden' : ''
     },
