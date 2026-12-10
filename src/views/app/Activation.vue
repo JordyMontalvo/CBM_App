@@ -16,6 +16,20 @@
             <input class="shop-search" v-model="search" placeholder="🔍 Búsqueda...">
           </div>
 
+          <!-- Banner de descuentos: el servidor solo lo envía a socios que califican -->
+          <div class="shop-disc" :class="{ on: discount }" v-if="discount_banner">
+            <div class="shop-disc-text">
+              <h2 v-if="discount_banner.title">{{ discount_banner.title }}</h2>
+              <p v-if="discount_banner.text">{{ discount_banner.text }}</p>
+              <small v-if="discount">Precios con descuento aplicados. En esta modalidad no se puede usar saldo.</small>
+            </div>
+            <label class="shop-switch">
+              <input type="checkbox" role="switch" :checked="discount" :disabled="sending" @change="set_discount($event.target.checked)">
+              <span class="shop-switch-track"></span>
+              <span>{{ discount ? 'Descuento activado' : 'Activar descuento' }}</span>
+            </label>
+          </div>
+
           <!-- Alerta de ajuste dinámico de promociones -->
           <div class="shop-promo-alert" v-if="promo_notification">
             <span>ℹ️ {{ promo_notification }}</span>
@@ -105,7 +119,7 @@
                 <div class="shop-row" v-show="show_card_commission">Val. a comisionar <b>{{ product.val ? product.val : product.price }}</b></div>
                 <div class="shop-price">$ {{ product.price }}</div>
               </div>
-              <div class="shop-qty" v-if="product.total > 0">
+              <div class="shop-qty" v-if="product.total > 0" @click.stop>
                 <button @click.stop="less(product)">−</button>
                 <b>{{ product.total }}</b>
                 <button @click.stop="more(product)">+</button>
@@ -162,7 +176,8 @@
           </select>
           <div class="shop-office" v-if="office && office.name">{{ office.address }}<br>{{ office.accounts }}</div>
 
-          <label class="shop-check"><input type="checkbox" v-model="check"> Deseo usar mi saldo</label>
+          <label class="shop-check" :class="{ off: discount }"><input type="checkbox" v-model="check" :disabled="discount"> Deseo usar mi saldo</label>
+          <small class="shop-disc-note" v-if="discount">No disponible en la compra con descuento.</small>
           <div class="shop-bal" v-show="check">
             <div class="shop-row">Saldo no disponible <b>{{ _balance }}</b></div>
             <div class="shop-row">Saldo disponible <b>{{ balance }}</b></div>
@@ -175,9 +190,11 @@
             <div class="shop-pm">
               <label class="shop-opt" :class="{ on: pay_method == 'bank' }"><input type="radio" :value="'bank'" v-model="pay_method"> Banco</label>
               <label class="shop-opt" :class="{ on: pay_method == 'cash' }"><input type="radio" :value="'cash'" v-model="pay_method"> Efectivo</label>
+              <label class="shop-opt" :class="{ on: pay_method == 'card' }"><input type="radio" :value="'card'" v-model="pay_method"> Tarjeta débito/crédito</label>
             </div>
 
             <div class="shop-row" style="margin-top:8px" v-if="pay_method">Monto <b>{{ remaining }}</b></div>
+            <small class="shop-disc-note" v-if="pay_method == 'card'">El pago con tarjeta se realiza en la oficina seleccionada.</small>
 
             <div v-if="pay_method == 'bank'">
               <div class="shop-g2">
@@ -211,6 +228,20 @@
         </aside>
         </BodyPortal>
       </div>
+
+      <!-- Ventana informativa del producto -->
+      <BodyPortal :active="true" active-class="shop" v-if="info">
+      <div class="shop-modal" @click.self="info = null">
+        <div class="shop-modal-box shop-info" role="dialog" aria-modal="true" :aria-label="info.name">
+          <button type="button" class="shop-info-close" @click="info = null" aria-label="Cerrar">✕</button>
+          <div class="shop-info-img"><img v-if="info.img && !info.img_error" :src="info.img" :alt="info.name" @error="$set(info, 'img_error', true)"><span v-else class="shop-noimg" aria-label="Sin imagen">🖼</span></div>
+          <h2>{{ info.name }}</h2>
+          <div class="shop-row">Precio <b>$ {{ info.price }}</b></div>
+          <div class="shop-row">Valor a comisionar <b>{{ commission_value(info) }}</b></div>
+          <p class="shop-info-desc" v-if="info.description">{{ info.description }}</p>
+        </div>
+      </div>
+      </BodyPortal>
 
       <BodyPortal :active="true" active-class="shop" v-if="success">
       <div class="shop-modal" @click.self="success = false">
@@ -278,6 +309,10 @@ export default {
       voucher_number2: null,
 
       search: '',
+
+      discount: false,
+      discount_banner: null,
+      info: null,
 
       promotions: [],
       previous_eligible_amount: 0,
@@ -374,8 +409,11 @@ export default {
   },
   beforeDestroy() {
     document.body.style.overflow = ''
+    document.removeEventListener('keydown', this.on_keydown)
   },
   async created() {
+    document.addEventListener('keydown', this.on_keydown)
+
     // GET data
     const { data } = await api.Activation.GET(this.session); console.log({ data })
 
@@ -397,7 +435,9 @@ export default {
 
     this.current_points = data.points
     this.current_profit = data.profit
-    this.products = (data.products || []).map(a => ({ ...a, total: 0 }))
+    // Se guardan los importes normales para restablecerlos al apagar el descuento
+    this.products = (data.products || []).map(a => ({ ...a, total: 0, normal_price: a.price, normal_val: a.val }))
+    this.discount_banner = data.discount_banner || null
     this.product  = this.products[0]
 
     this.previous_eligible_amount = Number(data.previous_eligible_amount) || 0
@@ -419,6 +459,24 @@ export default {
 
   },
   methods: {
+    set_discount(on) {
+      this.discount = on && !!this.discount_banner
+      if (this.discount) this.check = false
+      this.error = null
+
+      for (const p of this.products || []) {
+        const price = this.discount && p.discount_price !== undefined ? p.discount_price : p.normal_price
+        const val = this.discount && p.discount_val !== undefined ? p.discount_val : p.normal_val
+        p.price = price
+        this.$set(p, 'val', val)
+      }
+    },
+    commission_value(product) {
+      return product.val !== undefined && product.val !== null ? product.val : product.price
+    },
+    on_keydown(e) {
+      if (e.key === 'Escape') this.info = null
+    },
     promo_quota(promo) {
       const unitsPer100 = Math.max(1, parseInt(promo.units_per_100, 10) || 1)
       const totalEarned = this.current_tramos * unitsPer100
@@ -481,6 +539,7 @@ export default {
     },
     product_touch(product) {
       this.product = product
+      this.info = product
     },
     more(product) {
 
@@ -528,6 +587,7 @@ export default {
       this.voucher = null
       this.file = null
       this.voucher_number = null
+      this.set_discount(false)
       this.clear_voucher2()
       this.promo_notification = null
     },
@@ -606,6 +666,7 @@ export default {
           voucher,
           office: office.id,
           check,
+          discount: this.discount,
           pay_method,
           bank,
           date,
