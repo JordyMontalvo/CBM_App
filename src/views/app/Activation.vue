@@ -4,7 +4,7 @@
       <nav class="shop-tabs">
         <router-link to="/activation">Comprar</router-link>
         <router-link to="/activations" v-if="!office_id">Historial</router-link>
-        <div class="shop-tabs-pts">◆ Puntos <span>{{ current_points || 0 }}</span></div>
+        <div class="shop-tabs-pts">◆ Puntos <span>{{ Math.round((current_points || 0) * 100) / 100 }}</span></div>
       </nav>
 
       <i class="load" v-if="loading"></i>
@@ -332,7 +332,7 @@ export default {
     points() {
       let regPoints = (this.products || []).reduce((a, b) => a + (Number(b.points) || 0) * (b.total || 0), 0)
       let promoPoints = (this.promotions || []).reduce((a, b) => a + (Number(b.val) || 0) * (b.total || 0), 0)
-      return regPoints + promoPoints
+      return Math.round((regPoints + promoPoints) * 100) / 100
     },
     commission() {
       let regComm = (this.products || []).reduce((a, b) => a + ((b.val !== undefined && b.val !== null ? Number(b.val) : Number(b.price)) * (b.total || 0)), 0)
