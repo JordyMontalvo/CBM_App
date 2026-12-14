@@ -110,6 +110,8 @@ body>.shop{font-family:"Open Sans",sans-serif}
 .shop-kpi.plan{background:linear-gradient(135deg,var(--pd),var(--p));color:#fff}
 .shop-kpi.plan small{color:#e7d3f3}.shop-kpi.plan b{color:#fff}
 .shop-sel{border:1px solid var(--turk);border-radius:10px;padding:9px 14px;background:#fff;font-family:inherit}
+.shop-dates{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.shop-dates label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--mut)}
 .shop-tablewrap{overflow-x:auto;border-radius:14px;box-shadow:0 2px 8px #0000000d}
 .shop-table{width:100%;border-collapse:separate;border-spacing:0;background:#fff;min-width:760px}
 .shop-table th{background:var(--pd);color:#fff;text-align:left;padding:13px 16px;font-size:12px}

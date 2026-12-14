@@ -20,18 +20,17 @@
           </div>
           <div class="shop-kpi"><small>Total comprado (aprobado)</small><b>$ {{ fmt2(approved_price) }}</b></div>
           <div class="shop-kpi"><small>Puntos (aprobados)</small><b>{{ fmt2(approved_points) }}</b></div>
-          <div class="shop-kpi"><small>Pedidos</small><b>{{ activations.length }}</b></div>
+          <div class="shop-kpi"><small>Pedidos</small><b>{{ filtered.length }}</b></div>
         </div>
 
         <div class="shop-bar">
           <input class="shop-search" v-model="search" placeholder="🔍 Buscar producto...">
           <span class="shop-cat" v-for="f in filters_status" :key="f.value" :class="{ on: status == f.value }" @click="status = f.value">{{ f.label }}</span>
-          <select class="shop-sel" v-model="months">
-            <option :value="0">Todas las fechas</option>
-            <option :value="1">Último mes</option>
-            <option :value="6">Últimos 6 meses</option>
-            <option :value="12">Último año</option>
-          </select>
+          <div class="shop-dates">
+            <label>Desde <input type="date" class="shop-sel" v-model="date_from" :max="date_to || null"></label>
+            <label>Hasta <input type="date" class="shop-sel" v-model="date_to" :min="date_from || null"></label>
+            <span class="shop-cat shop-cat-clear" v-if="date_from || date_to" @click="clearDates">✕ Limpiar</span>
+          </div>
         </div>
 
         <div class="shop-tablewrap">
@@ -114,7 +113,8 @@ export default {
 
       search: '',
       status: null,
-      months: 0,
+      date_from: '', // 'YYYY-MM-DD', vacío = sin límite
+      date_to:   '',
       page:   1,
       per_page: 10,
       filters_status: [
@@ -127,22 +127,27 @@ export default {
   },
   methods: {
     fmt2(v) { return (Math.round((parseFloat(v) || 0) * 100) / 100).toFixed(2) },
+    clearDates() { this.date_from = ''; this.date_to = '' },
   },
   computed: {
     session() { return this.$store.state.session },
 
-    approved() { return this.activations.filter(a => a.status == 'approved') },
+    // las tarjetas resumen lo mismo que muestra la tabla
+    approved() { return this.filtered.filter(a => a.status == 'approved') },
     approved_price()  { return this.approved.reduce((a, b) => a + parseFloat(b.price || 0), 0) },
     approved_points() { return this.approved.reduce((a, b) => a + (b.points || 0), 0) },
 
     filtered() {
-      const q    = this.search.trim().toLowerCase()
-      const from = new Date()
-      from.setMonth(from.getMonth() - this.months)
+      const q = this.search.trim().toLowerCase()
+
+      // días completos en hora local, la misma con la que se muestra la fecha
+      const from = this.date_from && new Date(`${this.date_from}T00:00:00`)
+      const to   = this.date_to   && new Date(`${this.date_to}T23:59:59.999`)
 
       return this.activations.filter(a =>
         (!this.status || a.status == this.status) &&
-        (!this.months || new Date(a.date) >= from) &&
+        (!from || new Date(a.date) >= from) &&
+        (!to   || new Date(a.date) <= to) &&
         (!q || (a.products || []).some(p => p.total != 0 && p.name.toLowerCase().includes(q)))
       )
     },
@@ -152,7 +157,8 @@ export default {
   watch: {
     search() { this.page = 1 },
     status() { this.page = 1 },
-    months() { this.page = 1 },
+    date_from() { this.page = 1 },
+    date_to()   { this.page = 1 },
   },
 
   filters: {
