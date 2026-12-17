@@ -7,8 +7,11 @@
 
       <section v-if="!loading">
 
-        <div v-if="congrats">
-          <img class="shop-congrats" src="https://ik.imagekit.io/asu/cbm/Trofeo__CdqGzykA.png">
+        <div v-if="congrats" class="shop-gold-congrats">
+          <div class="shop-gold-badge">★</div>
+          <h2>¡Felicidades!</h2>
+          <div class="shop-gold-pill">Afiliación Gold</div>
+          <p>Ya cuentas con el paquete de mayor valor de CBM.</p>
         </div>
 
         <div v-else-if="pending" class="shop-cart" style="max-width:520px;position:static">
@@ -24,7 +27,7 @@
           <div class="shop-tot">Total <span>$ {{ affiliation.price }}</span></div>
         </div>
 
-        <div v-else class="shop-layout">
+        <div v-else-if="selec_plan" class="shop-layout">
           <div>
             <h1 class="shop-title">Elige tu paquete de afiliación</h1>
             <p class="shop-sub">Selecciona un plan, completa el monto con productos y envía tu afiliación para aprobación.</p>
@@ -34,11 +37,12 @@
                 <div class="gem">{{ '◆'.repeat(Math.min(i + 1, 4)) }}</div>
                 <b>{{ plan.name }}</b>
                 <div class="am">$ {{ plan.amount }}</div>
-                <small>Kit de inicio $ {{ plan.kit }}</small>
+                <small v-if="plan.is_upgrade">Upgrade desde Estrella</small>
+                <small v-else>Kit de inicio $ {{ plan.kit }}</small>
               </div>
             </div>
 
-            <div class="shop-kit">
+            <div class="shop-kit" v-if="selec_plan && selec_plan.kit > 0">
               <div><b>Kit de inicio</b> <span style="color:var(--mut)">· incluido en tu afiliación</span></div>
               <b style="color:var(--pd)">$ {{ selec_plan.kit }} × 1</b>
             </div>
@@ -78,7 +82,7 @@
             <div class="shop-hint">Plan seleccionado: <b>{{ selec_plan.name }} — $ {{ selec_plan.amount }}</b></div>
 
             <div class="shop-items">
-              <div class="shop-it">
+              <div class="shop-it" v-if="selec_plan && selec_plan.kit > 0">
                 <div class="shop-th">🎁</div>
                 <div class="n"><b>Kit de inicio</b><small>Incluido en tu plan</small></div>
                 <b>$ {{ selec_plan.kit }}</b>
@@ -217,35 +221,40 @@ export default {
                  .filter((v, i, self) => i == self.indexOf(v))
     },
     price() {
-      return (this.selec_plan.kit + this.products.reduce((a, b) => a + b.price * b.total * 1.00, 0.00)).toFixed(2)
+      if (!this.selec_plan || !this.products) return '0.00'
+      return ((Number(this.selec_plan.kit) || 0) + this.products.reduce((a, b) => a + b.price * b.total * 1.00, 0.00)).toFixed(2)
     },
 
     final_plan() {
+      if (!this.plans) return null
       let ret = null
 
-      for(let plan of this.plans) if(this.price >= plan.amount) ret = plan.id
+      for(let plan of this.plans) if(parseFloat(this.price) >= Number(plan.amount)) ret = plan.id
 
       return ret
     },
 
     final_plan_name() {
+      if (!this.plans) return ''
       for(let plan of this.plans) if(plan.id == this.final_plan) return plan.name
     },
 
     remaining() {
+      if (!this.selec_plan) return 0
+      const p = parseFloat(this.price) || 0
       if(!this.check) {
         if(this.plan == 'default') {
 
           if(this.selec_plan.pay == undefined) this.selec_plan.pay = 0
 
-          if ((this.balance + this.selec_plan.pay) >= this.price) return 0
-          return this.price - (this.balance + this.selec_plan.pay)
+          if ((this.balance + this.selec_plan.pay) >= p) return 0
+          return Math.max(0, p - (this.balance + this.selec_plan.pay))
 
         } else {
-          return this.price - (this.balance + this._balance)
+          return Math.max(0, p - (this.balance + this._balance))
         }
       } else {
-        return this.price
+        return p
       }
     },
   },
@@ -276,13 +285,12 @@ export default {
     this.$store.commit('SET_PHOTO',      data.photo)
     this.$store.commit('SET_TREE',       data.tree)
 
-    this.plans      = data.plans
-    this.selec_plan = this.plans[0]
+    this.plans      = data.plans || []
+    this.selec_plan = this.plans[0] || null
 
 
-    this.products = data.products
-    this.products = data.products.map(a => ({ ...a, total: 0 }))
-    this.product  = this.products[0]
+    this.products = (data.products || []).map(a => ({ ...a, total: 0 }))
+    this.product  = this.products[0] || null
     this.tab      = null
 
 
@@ -294,9 +302,13 @@ export default {
 
     this.affiliation = data.affiliation
 
-    if(this.affiliation &&
-       this.affiliation.plan.id == 'master' &&
-       this.affiliation.status == 'approved') this.congrats = true
+    if(
+      (this.affiliation &&
+       this.affiliation.plan &&
+       this.affiliation.plan.id == 'gold' &&
+       this.affiliation.status == 'approved') ||
+      data.plan == 'gold'
+    ) this.congrats = true
 
 
     if(this.affiliation && this.affiliation.status == 'pending') this.pending = true
@@ -309,19 +321,27 @@ export default {
 
     prices() {
 
-      const i = ['pre-basic', 'basic', 'standard', 'business', 'master'].findIndex(e => e == this.selec_plan.id)
+      const i = ['pre-basic', 'basic', 'standard', 'business', 'master', 'gold'].findIndex(e => e == this.selec_plan.id)
 
       this.products.forEach(product => {
-        product.price = product.aff_price[i]
+        const arr = product.aff_price || []
+        const raw = arr[i]
+        if (raw !== undefined && raw !== null && raw !== '') {
+          product.price = Number(raw) || 0
+        } else if (i === 5 && arr[4] !== undefined && arr[4] !== null && arr[4] !== '') {
+          product.price = Number(arr[4]) || 0
+        } else {
+          product.price = 0
+        }
       })
     },
 
     totals() {
       this.products.forEach(p => { p.total = 0 })
 
-      for(let p of this.selec_plan.products) {
+      for(let p of (this.selec_plan.products || [])) {
         const i = this.products.findIndex((e) => e.id == p.id)
-        this.products[i].total = p.total
+        if (i !== -1) this.products[i].total = p.total
       }
     },
 
@@ -331,7 +351,7 @@ export default {
     },
 
     more(product) {
-      if (product.total == 30) return
+      if (product.total == 100) return
       console.log(product)
 
       product.total += 1
@@ -411,11 +431,18 @@ export default {
       console.log({ data })
 
       this.sending = false
+
+      if (data && data.error) {
+        this.error = data.msg || 'Error al enviar afiliación'
+        return
+      }
+
       this.pending = true
 
       this.affiliation = {
         plan:     this.selec_plan,
         products: this.products,
+        price:    this.price,
       }
     },
 
@@ -425,3 +452,10 @@ export default {
 
 
 <style src="../../assets/style/shop.css"></style>
+<style scoped>
+.shop-gold-congrats{max-width:460px;margin:24px auto;background:#fff;border:2px solid #d4af37;border-radius:18px;padding:34px 26px;text-align:center;box-shadow:0 8px 28px rgba(212,175,55,.18)}
+.shop-gold-badge{width:76px;height:76px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,#bf953f,#f5e396,#aa771c);color:#fff;font-size:38px;line-height:76px;font-weight:800;box-shadow:0 4px 14px rgba(170,119,28,.35)}
+.shop-gold-congrats h2{margin:0 0 8px;font-size:26px;color:var(--pd)}
+.shop-gold-pill{display:inline-block;padding:6px 18px;border-radius:999px;background:linear-gradient(135deg,#bf953f,#d4af37);color:#fff;font-weight:800;font-size:15px;margin-bottom:10px}
+.shop-gold-congrats p{margin:0;color:var(--mut);font-size:14px}
+</style>

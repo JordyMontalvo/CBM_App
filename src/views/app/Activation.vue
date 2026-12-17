@@ -41,7 +41,7 @@
             <div class="shop-promo-header">
               <h2 class="shop-promo-title">✨ Promociones en Tienda</h2>
               <div class="shop-promo-quota-pill">
-                Acumulado: ${{ total_eligible.toFixed(2) }} ({{ current_tramos }} tramo{{ current_tramos == 1 ? '' : 's' }} de $100)
+                Acumulado: ${{ total_eligible.toFixed(2) }} ({{ current_tramos }} tramo{{ current_tramos == 1 ? '' : 's' }} de $100) · {{ allow_one_each_per_100 ? '1 de c/u por tramo' : '1 promo por tramo' }}
               </div>
             </div>
             <div class="shop-grid promo-grid">
@@ -49,10 +49,10 @@
                 class="shop-card promo-card"
                 v-for="promo in promotions"
                 :key="promo.id"
-                :class="{ 'is-blocked': promo_quota(promo).available === 0, sel: promo.total > 0 }"
+                :class="{ 'is-blocked': promo.total === 0 && promo_quota(promo).available === 0, sel: promo.total > 0 }"
               >
-                <span class="shop-badge" :class="{ 'promo-badge-blocked': promo_quota(promo).available === 0 }">
-                  {{ promo_quota(promo).available > 0 ? '★ PROMOCIÓN' : '🔒 BLOQUEADA' }}
+                <span class="shop-badge" :class="{ 'promo-badge-blocked': promo.total === 0 && promo_quota(promo).available === 0 }">
+                  {{ promo.total > 0 || promo_quota(promo).available > 0 ? '★ PROMOCIÓN' : '🔒 BLOQUEADA' }}
                 </span>
                 <div class="shop-img">
                   <img v-if="promo.img && !promo.img_error" :src="promo.img" :alt="promo.name" @error="$set(promo, 'img_error', true)">
@@ -60,7 +60,7 @@
                 </div>
                 <div class="shop-body">
                   <div class="shop-name">{{ promo.name }}</div>
-                  <div class="shop-type">1 tramo = {{ promo.units_per_100 || 1 }} unid.</div>
+                  <div class="shop-type">Máx. {{ promo.units_per_100 || 1 }} por socio (1 por tramo)</div>
                   <div class="shop-price">$ {{ Number(promo.price).toFixed(2) }}</div>
                   <div class="shop-promo-hint" :class="promo_quota(promo).available > 0 ? 'available' : 'blocked'">
                     {{ promo_status_text(promo) }}
@@ -70,7 +70,7 @@
                 <div class="shop-qty" v-if="promo.total > 0">
                   <button type="button" @click.stop="less_promo(promo)">−</button>
                   <b>{{ promo.total }}</b>
-                  <button type="button" @click.stop="more_promo(promo)" :disabled="promo.total >= 1">+</button>
+                  <button type="button" @click.stop="more_promo(promo)" :disabled="promo_quota(promo).remaining <= 0">+</button>
                 </div>
                 <button
                   type="button"
@@ -152,7 +152,7 @@
                 <button
                   type="button"
                   @click="product.is_promo ? more_promo(product) : more(product)"
-                  :disabled="product.is_promo && product.total >= 1"
+                  :disabled="product.is_promo && promo_quota(product).remaining <= 0"
                 >+</button>
               </div>
               <b>$ {{ (product.price * product.total).toFixed(2) }}</b>
@@ -317,6 +317,8 @@ export default {
 
       promotions: [],
       previous_eligible_amount: 0,
+      allow_one_each_per_100: false,
+      total_used_promo_units: 0,
       promo_notification: null,
     }
   },
@@ -363,6 +365,12 @@ export default {
     amount_to_next_tramo() {
       const rem = Math.round((this.total_eligible % 100) * 100) / 100
       return rem === 0 ? 100 : Math.round((100 - rem) * 100) / 100
+    },
+    cart_promo_total() {
+      return (this.promotions || []).reduce((sum, p) => sum + (Number(p.total) || 0), 0)
+    },
+    global_promo_limit() {
+      return Math.max(0, this.current_tramos - (this.total_used_promo_units || 0))
     },
 
     _price()  { return `Total: $ ${this.price}` },
@@ -449,6 +457,8 @@ export default {
     this.product  = this.products[0]
 
     this.previous_eligible_amount = Number(data.previous_eligible_amount) || 0
+    this.allow_one_each_per_100 = Boolean(data.allow_one_each_per_100)
+    this.total_used_promo_units = Number(data.total_used_promo_units) || 0
     this.promotions = (data.promotions || []).map(p => ({
       ...p,
       total: 0,
@@ -486,30 +496,43 @@ export default {
       if (e.key === 'Escape') this.info = null
     },
     promo_quota(promo) {
-      const unitsPer100 = Math.max(1, parseInt(promo.units_per_100, 10) || 1)
-      const totalEarned = this.current_tramos * unitsPer100
+      const maxPerUser = Math.max(1, parseInt(promo.units_per_100, 10) || 1)
       const usedUnits = Number(promo.used_units) || 0
-      const available = Math.max(0, totalEarned - usedUnits)
-      const remaining = Math.max(0, available - (promo.total || 0))
-      return { available, remaining, totalEarned, usedUnits }
+      const inCart = Number(promo.total) || 0
+      const individualLimit = Math.min(this.current_tramos, maxPerUser)
+      const individualAvailable = Math.max(0, individualLimit - usedUnits)
+      const reachedMax = usedUnits >= maxPerUser
+
+      let available = individualAvailable
+      if (!this.allow_one_each_per_100) {
+        const otherCart = this.cart_promo_total - inCart
+        const globalAvailableForThis = Math.max(0, this.global_promo_limit - otherCart)
+        available = Math.min(individualAvailable, globalAvailableForThis)
+      }
+      const remaining = Math.max(0, available - inCart)
+      return { available, remaining, maxPerUser, usedUnits, reachedMax, individualAvailable }
     },
     promo_status_text(promo) {
       const quota = this.promo_quota(promo)
+      if (quota.reachedMax) {
+        return `Alcanzaste el máximo (${quota.maxPerUser}) de esta promoción en la quincena.`
+      }
       if (quota.available === 0) {
         const rem = this.amount_to_next_tramo
+        if (!this.allow_one_each_per_100 && quota.individualAvailable > 0) {
+          return `Cupo del tramo usado en el carrito. Quita otra promo o suma $${rem.toFixed(2)} para otro tramo.`
+        }
         if (quota.usedUnits > 0) {
-          return `Agotaste tu cupo (${quota.usedUnits} usada${quota.usedUnits > 1 ? 's' : ''}). Faltan $${rem.toFixed(2)} para el siguiente tramo.`
+          return `Ya usaste ${quota.usedUnits} de ${quota.maxPerUser}. Faltan $${rem.toFixed(2)} para el siguiente tramo.`
         }
         return `Te faltan $${rem.toFixed(2)} en compras para habilitar.`
       }
-      return `Disponibles: ${quota.remaining} de ${quota.available} cupo(s).`
+      return `Disponibles: ${quota.remaining} de ${quota.available} (máx. ${quota.maxPerUser}).`
     },
     more_promo(promo) {
       const quota = this.promo_quota(promo)
-      // Solo UNA promoción (1 unidad) por compra: elegir otra reemplaza la anterior
-      if (promo.total >= 1 || quota.available === 0) return
-      ;(this.promotions || []).forEach(p => { p.total = 0 })
-      promo.total = 1
+      if (quota.remaining <= 0) return
+      promo.total += 1
     },
     less_promo(promo) {
       if (promo.total <= 0) return
@@ -517,17 +540,46 @@ export default {
     },
     check_promo_quotas() {
       if (!this.promotions || this.promotions.length === 0) return
+      const notices = []
+
+      // 1. Limitar cada promoción a su cupo individual (min(tramos, maxPerUser) - used)
       for (const promo of this.promotions) {
-        const quota = this.promo_quota(promo)
-        if (promo.total > quota.available) {
+        const maxPerUser = Math.max(1, parseInt(promo.units_per_100, 10) || 1)
+        const usedUnits = Number(promo.used_units) || 0
+        const individualAvailable = Math.max(0, Math.min(this.current_tramos, maxPerUser) - usedUnits)
+        if (promo.total > individualAvailable) {
           const oldQty = promo.total
-          promo.total = quota.available
-          if (quota.available === 0) {
-            this.promo_notification = `La promoción "${promo.name}" se retiró del carrito porque tu compra ya no alcanza el tramo de US$100 requerido.`
+          promo.total = individualAvailable
+          if (individualAvailable === 0) {
+            notices.push(`La promoción "${promo.name}" se retiró del carrito porque tu compra ya no alcanza el tramo de US$100 requerido.`)
           } else {
-            this.promo_notification = `La cantidad de "${promo.name}" se redujo de ${oldQty} a ${quota.available} según tu cupo disponible.`
+            notices.push(`La cantidad de "${promo.name}" se redujo de ${oldQty} a ${individualAvailable} según tu cupo disponible.`)
           }
         }
+      }
+
+      // 2. En modo desactivado, limitar el total combinado de promociones al cupo global de tramos
+      if (!this.allow_one_each_per_100) {
+        let excess = this.cart_promo_total - this.global_promo_limit
+        if (excess > 0) {
+          for (let i = this.promotions.length - 1; i >= 0 && excess > 0; i--) {
+            const promo = this.promotions[i]
+            if (promo.total > 0) {
+              const drop = Math.min(promo.total, excess)
+              promo.total -= drop
+              excess -= drop
+              if (promo.total === 0) {
+                notices.push(`Se retiró "${promo.name}" del carrito porque solo corresponde 1 promoción por cada US$100.`)
+              } else {
+                notices.push(`Se redujo "${promo.name}" según el cupo disponible por tramos de US$100.`)
+              }
+            }
+          }
+        }
+      }
+
+      if (notices.length > 0) {
+        this.promo_notification = notices[0]
       }
     },
     toggle_category(category) {

@@ -1,6 +1,6 @@
 <template>
   <div class="app">
-    <header :class="{ silver: plan == 'business', gold: plan == 'master' }">
+    <header :class="{ silver: plan == 'business', gold: plan == 'master' || plan == 'gold' }">
 
       <h3 class="slogan">
         <span v-if="country == 'Perú'"       style="font-size: 28px;">🇵🇪</span>
